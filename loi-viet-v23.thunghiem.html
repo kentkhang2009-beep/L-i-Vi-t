@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>HCMC Maps - AI Smart Pro (Road Focus)</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" />
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #f8f9fa; }
+        #map { position: absolute; top: 0; bottom: 0; width: 100%; z-index: 1; }
+        
+        /* Marker Styles */
+        .red-marker { filter: hue-rotate(140deg) brightness(0.8) saturate(2); }
+        .blue-marker { filter: hue-rotate(0deg) brightness(1) saturate(1.5); }
+        
+        /* UI Elements */
+        #center-pin { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -100%); z-index: 1500; pointer-events: none; display: none; }
+        #center-pin i { font-size: 40px; color: #d93025; text-shadow: 0 2px 5px rgba(0,0,0,0.3); }
+
+        .top-nav { position: fixed; top: 15px; left: 0; width: 100%; display: flex; gap: 8px; padding: 0 15px; overflow-x: auto; z-index: 1000; scrollbar-width: none; }
+        .top-nav::-webkit-scrollbar { display: none; }
+        .chip { background: white; padding: 10px 18px; border-radius: 25px; box-shadow: 0 2px 6px rgba(0,0,0,0.15); white-space: nowrap; font-size: 13px; font-weight: 600; cursor: pointer; border: 1px solid #dadce0; color: #5f6368; flex-shrink: 0; }
+        .chip.active { background: #e8f0fe; color: #1967d2; border-color: #1967d2; }
+
+        /* AI Toast Alert */
+        #ai-toast { position: fixed; top: 80px; left: 15px; right: 15px; background: rgba(217, 48, 37, 0.95); color: white; padding: 15px; border-radius: 15px; z-index: 5000; display: none; box-shadow: 0 4px 15px rgba(0,0,0,0.3); animation: slideDown 0.4s ease; }
+        @keyframes slideDown { from { transform: translateY(-100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        .toast-progress { height: 4px; background: rgba(255,255,255,0.4); width: 100%; margin-top: 10px; border-radius: 2px; overflow: hidden; }
+        .toast-bar { height: 100%; background: white; width: 100%; transition: width 3s linear; }
+
+        /* Master Sheet */
+        .master-sheet { position: fixed; bottom: 0; left: 0; width: 100%; background: white; border-radius: 20px 20px 0 0; z-index: 2000; transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1); box-shadow: 0 -3px 12px rgba(0,0,0,0.1); display: flex; flex-direction: column; transform: translateY(calc(100% - 65px)); }
+        .master-sheet.open { transform: translateY(0); }
+        .handle-bar { padding: 12px; cursor: pointer; text-align: center; }
+        .handle { width: 40px; height: 5px; background: #e0e0e0; border-radius: 3px; margin: 0 auto; }
+        .sheet-body { padding: 0 20px 25px; overflow-y: auto; flex: 1; max-height: 85vh; }
+
+        /* Priority Selector */
+        .priority-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0; }
+        .priority-btn { padding: 8px 2px; border: 1px solid #dadce0; border-radius: 8px; font-size: 10px; font-weight: bold; background: white; cursor: pointer; color: #5f6368; text-align: center; }
+        .priority-btn.active { background: #1a73e8; color: white; border-color: #1a73e8; }
+
+        /* Loading Overlay */
+        #loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.7); z-index: 9999; display: none; align-items: center; justify-content: center; flex-direction: column; }
+        .spinner { position: relative; width: 60px; height: 60px; }
+        .spinner div { position: absolute; width: 12px; height: 12px; background: #1a73e8; border-radius: 50%; animation: spinner-fade 1.2s linear infinite; }
+        .spinner div:nth-child(1) { top: 0; left: 24px; animation-delay: 0s; }
+        .spinner div:nth-child(2) { top: 7px; left: 41px; animation-delay: -0.15s; }
+        .spinner div:nth-child(3) { top: 24px; left: 48px; animation-delay: -0.3s; }
+        .spinner div:nth-child(4) { top: 41px; left: 41px; animation-delay: -0.45s; }
+        .spinner div:nth-child(5) { top: 48px; left: 24px; animation-delay: -0.6s; }
+        .spinner div:nth-child(6) { top: 41px; left: 7px; animation-delay: -0.75s; }
+        .spinner div:nth-child(7) { top: 24px; left: 0; animation-delay: -0.9s; }
+        .spinner div:nth-child(8) { top: 7px; left: 7px; animation-delay: -1.05s; }
+        @keyframes spinner-fade { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.3; transform: scale(0.5); } }
+
+        /* Inputs & Cards */
+        .input-group { position: relative; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+        input.main-input { flex: 1; padding: 14px 15px; border: 1px solid #dadce0; border-radius: 12px; font-size: 14px; background: #f1f3f4; outline: none; }
+        input.main-input:focus { background: white; border-color: #1a73e8; }
+        .sug-box { position: absolute; top: 100%; left: 0; width: 100%; background: white; border-radius: 12px; z-index: 3000; max-height: 220px; overflow-y: auto; display: none; box-shadow: 0 4px 12px rgba(0,0,0,0.1); border: 1px solid #eee; }
+        .sug-item { padding: 12px; border-bottom: 1px solid #eee; cursor: pointer; font-size: 13px; display: flex; align-items: center; gap: 10px; }
+        .v-row { display: flex; gap: 12px; margin: 15px 0 5px; }
+        .v-card { flex: 1; padding: 12px; border: 1.5px solid #dadce0; border-radius: 12px; text-align: center; cursor: pointer; background: white; transition: 0.2s; color: #5f6368; }
+        .v-card i { font-size: 20px; margin-bottom: 5px; }
+        .v-card.active { background: #e8f0fe; border-color: #1a73e8; color: #1a73e8; font-weight: bold; }
+        .btn-main { width: 100%; padding: 16px; border: none; border-radius: 30px; font-weight: 700; margin-top: 10px; cursor: pointer; background: #1a73e8; color: white; transition: 0.2s; }
+        .btn-main:active { opacity: 0.8; }
+        .btn-main:disabled { background: #ccc; color: #666; cursor: not-allowed; }
+        .confirm-box { background: #fff; border: 1.5px solid #1a73e8; border-radius: 15px; padding: 15px; margin-top: 15px; display: none; }
+        .confirm-title { font-weight: bold; color: #1a73e8; margin-bottom: 8px; display: block; text-align: center; font-size: 14px; border-bottom: 1px solid #eee; padding-bottom: 5px; }
+        
+        .ai-type-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 15px; }
+        .ai-type-card { padding: 10px; border: 1px solid #dadce0; border-radius: 10px; text-align: center; font-size: 11px; cursor: pointer; background: white; color: #5f6368; }
+        .ai-type-card.active { border-color: #d93025; background: #fff5f5; color: #d93025; font-weight: bold; }
+        .tag-container { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 15px; }
+        .tag { padding: 8px 15px; border-radius: 20px; border: 1px solid #dadce0; font-size: 12px; cursor: pointer; background: white; color: #5f6368; }
+        .tag.active { background: #d93025; color: white; border-color: #d93025; }
+        .camera-box { width: 65px; height: 65px; border: 2px dashed #ccc; border-radius: 8px; display: flex; align-items: center; justify-content: center; cursor: pointer; background: #f8f9fa; overflow: hidden; position: relative; color: #999; }
+        .camera-box img { width: 100%; height: 100%; object-fit: cover; }
+        
+        .my-report-box { border: 1.5px solid #1a73e8; border-radius: 12px; padding: 12px; margin-top: 15px; background: #f8fbff; }
+        .report-item { background: white; border: 1px solid #eee; border-radius: 8px; padding: 10px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 13px; transition: 0.2s;}
+        .report-content { display: flex; align-items: center; gap: 12px; flex: 1; cursor: pointer; }
+        
+        #chat-area { height: 300px; background: #f4f4f4; border-radius: 15px; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+        .ai-msg { background: white; padding: 12px; border-radius: 15px; font-size: 13px; align-self: flex-start; max-width: 90%; box-shadow: 0 1px 3px rgba(0,0,0,0.1); line-height: 1.5; }
+        .hidden { display: none; }
+        .section-title { font-size: 14px; font-weight: bold; color: #d93025; margin: 15px 0 8px; display: block; border-left: 3px solid #d93025; padding-left: 8px; }
+        .guide-text { background: rgba(0,0,0,0.7); color: white; position: fixed; top: 80px; left: 50%; transform: translateX(-50%); padding: 8px 15px; border-radius: 20px; font-size: 12px; z-index: 2000; display: none; }
+    </style>
+</head>
+<body>
+
+<div id="loading-overlay">
+    <div class="spinner">
+        <div></div><div></div><div></div><div></div>
+        <div></div><div></div><div></div><div></div>
+    </div>
+    <p style="margin-top:15px; font-weight:bold; color:#1a73e8; font-size:14px;">Đang xác định vị trí...</p>
+</div>
+
+<div id="map"></div>
+<div id="center-pin"><i class="fa-solid fa-location-dot"></i></div>
+<div id="guide" class="guide-text">📍 Chọn điểm đầu</div>
+
+<div id="ai-toast">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+        <div style="flex:1">
+            <b style="font-size:15px;" id="toast-title"><i class="fa-solid fa-robot"></i> AI THÔNG BÁO</b>
+            <p id="toast-msg" style="margin:5px 0; font-size:13px; opacity:0.9;"></p>
+        </div>
+        <button onclick="closeToast()" style="background:none; border:none; color:white; font-size:20px; cursor:pointer;">&times;</button>
+    </div>
+    <div id="toast-actions" style="display:flex; gap:10px; margin-top:10px;">
+        <button onclick="acceptReroute()" style="flex:1; background:white; color:#d93025; border:none; padding:8px; border-radius:8px; font-weight:bold; font-size:12px;">ĐỔI NGAY</button>
+        <button onclick="closeToast()" style="flex:1; background:rgba(255,255,255,0.2); color:white; border:none; padding:8px; border-radius:8px; font-size:12px;">GIỮ ĐƯỜNG CŨ</button>
+    </div>
+    <div class="toast-progress"><div class="toast-bar" id="toast-bar"></div></div>
+</div>
+
+<div class="top-nav">
+    <div class="chip active" id="chip-nav" onclick="switchTab('nav')"><i class="fa-solid fa-location-arrow"></i> CHỈ ĐƯỜNG</div>
+    <div class="chip" id="chip-report" onclick="switchTab('report')"><i class="fa-solid fa-triangle-exclamation"></i> BÁO SỰ CỐ</div>
+    <div class="chip" id="chip-ai" onclick="switchTab('ai')"><i class="fa-solid fa-robot"></i> AI CHAT</div>
+</div>
+
+<div class="master-sheet" id="main-sheet">
+    <div class="handle-bar" onclick="toggleSheet()"><div class="handle"></div></div>
+    <div class="sheet-body">
+        <div id="tab-nav">
+            <div class="input-group">
+                <input type="text" id="start-node" class="main-input" placeholder="Vị trí bắt đầu..." oninput="autoSug('start-node')">
+                <div onclick="triggerLoc()" style="padding:12px; cursor:pointer; color:#1a73e8;"><i class="fa-solid fa-crosshairs"></i></div>
+                <div id="sug-start-node" class="sug-box"></div>
+            </div>
+            <div class="input-group">
+                <input type="text" id="end-node" class="main-input" placeholder="Bạn muốn đi đâu?" oninput="autoSug('end-node')">
+                <div id="sug-end-node" class="sug-box"></div>
+            </div>
+            
+            <div class="v-row">
+                <div id="v-moto" class="v-card" onclick="handleVehicle('Xe máy')"><i class="fa-solid fa-motorcycle"></i><br>Xe máy</div>
+                <div id="v-car" class="v-card" onclick="handleVehicle('Ô tô')"><i class="fa-solid fa-car"></i><br>Ô tô</div>
+            </div>
+
+            <div class="priority-grid">
+                <button class="priority-btn" id="p-urgent" onclick="setPriority('urgent')">ĐI GẤP</button>
+                <button class="priority-btn" id="p-fast" onclick="setPriority('fast')">ĐI NHANH</button>
+                <button class="priority-btn active" id="p-normal" onclick="setPriority('normal')">BÌNH THƯỜNG</button>
+                <button class="priority-btn" id="p-slow" onclick="setPriority('slow')">ĐI CHẬM</button>
+            </div>
+
+            <button id="btn-go" class="btn-main" disabled onclick="smartAiRouting()">BẮT ĐẦU ĐI (AI NÉ TRÁNH)</button>
+            <div id="confirm-box" class="confirm-box"></div>
+
+            <span class="section-title">SỰ CỐ QUANH ĐÂY</span>
+            <div id="incident-list-nav"><div style="font-size:12px; color:#999; font-style:italic; padding:10px;">Chưa có dữ liệu sự cố.</div></div>
+        </div>
+
+        <div id="tab-report" class="hidden">
+            <div class="ai-type-grid">
+                <div class="ai-type-card" id="t-ketxe" onclick="selectAiType('Kẹt xe')"><i class="fa-solid fa-car-side"></i><br>Kẹt xe</div>
+                <div class="ai-type-card" id="t-tainan" onclick="selectAiType('Tai nạn')"><i class="fa-solid fa-burst"></i><br>Tai nạn</div>
+                <div class="ai-type-card" id="t-ngap" onclick="selectAiType('Ngập nước')"><i class="fa-solid fa-house-flood-water"></i><br>Ngập nước</div>
+            </div>
+            <div style="background: #f1f3f4; padding: 12px; border-radius: 12px; margin-bottom:12px;">
+                <label style="font-size: 12px; font-weight: bold; color: #d93025;">MỨC ĐỘ NGHẼN (ĐỘ DÀY ĐƯỜNG):</label>
+                <input type="range" min="1" max="3" value="1" class="main-input" style="width:100%; margin-top:8px; cursor: pointer;" id="level-slider">
+                <div style="display:flex; justify-content:space-between; font-size:11px; color:#666; margin-top:5px;"><span>Nhẹ</span><span>Vừa</span><span>Nặng</span></div>
+            </div>
+            <div style="display:flex; gap:8px; margin-bottom:12px;">
+                <div id="pos-stat" style="flex:2; padding:12px; font-size:12px; border-radius:10px; border:1px dashed #1a73e8; background:white; color:#1a73e8; text-align:center; cursor:pointer;" onclick="startPicking()">📍 Bắt đầu chọn đoạn đường</div>
+                <div style="flex:1; padding:12px; font-size:12px; border-radius:10px; border:1px solid #ccc; background:#f1f3f4; color:#666; text-align:center; cursor:pointer;" onclick="cancelPicking()">Hủy</div>
+            </div>
+            <div class="tag-container">
+                <div class="tag" onclick="toggleTag(this)">Kẹt cứng</div>
+                <div class="tag" onclick="toggleTag(this)">Xe chết máy</div>
+                <div class="tag" onclick="toggleTag(this)">Ngập sâu</div>
+                <div class="tag" onclick="toggleTag(this)">Đang sửa đường</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px;">
+                <input type="file" accept="image/*" id="cam-input" class="hidden">
+                <div class="camera-box" id="cam-box" onclick="document.getElementById('cam-input').click()"><i class="fa-solid fa-camera"></i></div>
+                <button class="btn-main" style="background:#d93025; margin:0; flex:1;" id="btn-submit-report" onclick="submitReport()">GỬI BÁO CÁO NGAY</button>
+            </div>
+            <div class="my-report-box">
+                <div style="font-weight:bold; color:#1a73e8; font-size:13px; margin-bottom:5px;"><i class="fa-solid fa-clock-rotate-left"></i> BÁO CÁO CỦA BẠN</div>
+                <div id="my-reports-list" style="font-size: 12px; color: #888;">Chưa có báo cáo nào.</div>
+            </div>
+        </div>
+
+        <div id="tab-ai" class="hidden">
+            <div id="chat-area">
+                <div class="ai-msg">Chào bạn! Tôi là trợ lý AI. Bạn muốn tìm quán ăn hay trạm sạc quanh đây?</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    var map = L.map('map', {zoomControl: false}).setView([10.7769, 106.7009], 15);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+    var startMarker = null, destMarker = null, routePolyline = null, reports = [];
+    var currentLatLon = [10.7769, 106.7009];
+    var startCoords = null, destCoords = null;
+    var selectedVehicle = null, vTime = 0, selectedAiType = "", selectedTags = [];
+    var isTraveling = false, monitorInterval = null, currentRouteData = null;
+    var travelPriority = 'normal';
+
+    var pickingState = 0, roadStartPt = null, roadEndPt = null;
+    var tempRoadLayer = L.layerGroup().addTo(map);
+    var permanentIncidentLayer = L.layerGroup().addTo(map); 
+    
+    var avoidedIncidents = []; 
+    var currentDangerId = null;
+
+    // Theo dõi vị trí
+    navigator.geolocation.watchPosition((pos) => {
+        currentLatLon = [pos.coords.latitude, pos.coords.longitude];
+        updateUserMarker(currentLatLon);
+    });
+
+    function updateUserMarker(latlng) {
+        if (startMarker) map.removeLayer(startMarker);
+        
+        // Khi đang đi hoặc đang không ở chế độ chọn đường thì mới map.setView
+        if (isTraveling && selectedVehicle) {
+            let iconClass = (selectedVehicle === 'Xe máy') ? 'fa-motorcycle' : 'fa-car';
+            let iconHtml = `<div style="width:42px; height:42px; font-size:22px; background:#d93025; color:white; border-radius:12px; border:2px solid white; display:flex; align-items:center; justify-content:center; box-shadow:0 0 10px rgba(217,48,37,0.5);"><i class="fa-solid ${iconClass}"></i></div>`;
+            startMarker = L.marker(latlng, { icon: L.divIcon({ html: iconHtml, className: '', iconSize: [42, 42], iconAnchor: [21, 21] }) }).addTo(map);
+            map.setView(latlng); 
+        } else {
+            startMarker = L.marker(latlng).addTo(map);
+            if (startMarker._icon) startMarker._icon.classList.add("blue-marker");
+            
+            // SỬA LỖI: Chỉ tự động nhảy vị trí khi KHÔNG trong chế độ đánh dấu sự cố
+            if (pickingState === 0 && !destCoords) {
+                map.setView(latlng);
+            }
+        }
+    }
+
+    function triggerLoc() {
+        const loading = document.getElementById('loading-overlay');
+        loading.style.display = 'flex';
+        navigator.geolocation.getCurrentPosition(async (pos) => {
+            currentLatLon = [pos.coords.latitude, pos.coords.longitude];
+            startCoords = currentLatLon;
+            map.flyTo(currentLatLon, 16);
+            updateUserMarker(currentLatLon);
+            try {
+                const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${currentLatLon[0]}&lon=${currentLatLon[1]}`);
+                const data = await res.json();
+                document.getElementById('start-node').value = data.display_name;
+            } catch(e) {}
+            loading.style.display = 'none';
+        }, () => { loading.style.display = 'none'; });
+    }
+
+    async function autoSug(id) {
+        const val = document.getElementById(id).value;
+        const box = document.getElementById('sug-' + id);
+        if (val.length < 2) { box.style.display = 'none'; return; }
+        try {
+            const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${val}&limit=5&addressdetails=1`);
+            const data = await res.json();
+            box.innerHTML = data.map(item => {
+                const safeAddr = item.display_name.replace(/'/g, "\\'");
+                return `<div class="sug-item" onclick="selectSug('${id}', ${item.lat}, ${item.lon}, '${safeAddr}')"><i class="fa-solid fa-location-dot" style="color:#1a73e8"></i><div>${item.display_name}</div></div>`;
+            }).join('');
+            box.style.display = 'block';
+        } catch (e) {}
+    }
+
+    function selectSug(id, lat, lon, fullAddress) {
+        document.getElementById(id).value = fullAddress;
+        document.getElementById('sug-' + id).style.display = 'none';
+        if (id === 'start-node') {
+            startCoords = [lat, lon];
+            updateUserMarker(startCoords);
+            map.flyTo(startCoords, 15);
+        } else if (id === 'end-node') {
+            destCoords = [lat, lon];
+            if (destMarker) map.removeLayer(destMarker);
+            destMarker = L.marker(destCoords).addTo(map);
+            destMarker._icon.classList.add("red-marker");
+            map.flyTo(destCoords, 15);
+        }
+        if(destCoords && selectedVehicle) document.getElementById('btn-go').disabled = false;
+    }
+
+    function switchTab(tab) {
+        document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+        document.getElementById('chip-' + tab).classList.add('active');
+        document.getElementById('tab-nav').classList.add('hidden');
+        document.getElementById('tab-report').classList.add('hidden');
+        document.getElementById('tab-ai').classList.add('hidden');
+        document.getElementById('tab-' + tab).classList.remove('hidden');
+        if(!document.getElementById('main-sheet').classList.contains('open')) toggleSheet();
+    }
+
+    function toggleSheet() { document.getElementById('main-sheet').classList.toggle('open'); }
+
+    function setPriority(p) {
+        travelPriority = p;
+        document.querySelectorAll('.priority-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById('p-' + p).classList.add('active');
+    }
+
+    function handleVehicle(type) {
+        const now = Date.now();
+        if(selectedVehicle === type && (now - vTime < 500)) {
+            document.querySelectorAll('.v-card').forEach(c => c.classList.remove('active'));
+            selectedVehicle = null;
+            document.getElementById('btn-go').disabled = true;
+        } else {
+            document.querySelectorAll('.v-card').forEach(c => c.classList.remove('active'));
+            document.getElementById(type === 'Xe máy' ? 'v-moto' : 'v-car').classList.add('active');
+            selectedVehicle = type; vTime = now;
+            if(destCoords) document.getElementById('btn-go').disabled = false;
+        }
+    }
+
+    async function smartAiRouting(isReroute = false) {
+        const s = isTraveling ? currentLatLon : (startCoords || currentLatLon);
+        if(!destCoords) return;
+        const btn = document.getElementById('btn-go');
+        btn.disabled = true; btn.innerText = "ĐANG TÍNH TOÁN AI...";
+        if(isReroute) closeToast();
+        try {
+            let waypoints = `${s[1]},${s[0]}`;
+            if (isReroute && currentDangerId) {
+                let inc = reports.find(r => r.id === currentDangerId);
+                if (inc) {
+                    let detourLat = inc.geometry[0][0] + 0.003;
+                    let detourLon = inc.geometry[0][1] + 0.003;
+                    waypoints += `;${detourLon},${detourLat}`;
+                }
+            }
+            waypoints += `;${destCoords[1]},${destCoords[0]}`;
+            const url = `https://router.project-osrm.org/route/v1/driving/${waypoints}?overview=full&geometries=geojson`;
+            const res = await fetch(url);
+            const data = await res.json();
+            if(data.routes && data.routes.length > 0) {
+                currentRouteData = data.routes[0];
+                renderRoute(currentRouteData, isReroute);
+            }
+        } catch (e) { btn.disabled = false; btn.innerText = "BẮT ĐẦU ĐI (AI NÉ TRÁNH)"; }
+    }
+
+    function renderRoute(route, isDetour) {
+        const color = isDetour ? '#28a745' : '#1a73e8'; 
+        if(routePolyline) map.removeLayer(routePolyline);
+        routePolyline = L.polyline(route.geometry.coordinates.map(p => [p[1], p[0]]), { color: color, weight: 10, opacity: 0.9, lineJoin: 'round' }).addTo(map);
+        map.fitBounds(routePolyline.getBounds(), {padding: [50, 50]});
+        document.getElementById('btn-go').style.display = 'none';
+        const box = document.getElementById('confirm-box');
+        box.style.display = 'block';
+        box.innerHTML = `<span class="confirm-title" style="color:${color}">${isDetour ? "🤖 AI ĐÃ TÌM ĐƯỜNG TRÁNH MỚI" : "LỘ TRÌNH ĐỀ XUẤT"}</span><div style="font-size:12px; text-align:center;">📏 ${(route.distance/1000).toFixed(1)} km | ⏱️ ${Math.round(route.duration/60)} phút</div><button class="btn-main" style="background:${color}" onclick="startJourney()">BẮT ĐẦU DI CHUYỂN</button><button class="btn-main" style="background:#eee; color:#666;" onclick="location.reload()">HỦY</button>`;
+    }
+
+    function startJourney() {
+        isTraveling = true;
+        if(document.getElementById('main-sheet').classList.contains('open')) toggleSheet();
+        if(monitorInterval) clearInterval(monitorInterval);
+        monitorInterval = setInterval(() => {
+            if(!isTraveling || !currentRouteData) return;
+            let danger = checkCollision(currentRouteData);
+            if(danger) showAiAlert(danger);
+        }, 5000);
+    }
+
+    function checkCollision(route) {
+        if(!route || !reports.length) return null;
+        for (let r of reports) {
+            if(avoidedIncidents.includes(r.id)) continue; 
+            for (let p of route.geometry.coordinates) {
+                if (map.distance([p[1], p[0]], r.geometry[0]) < 100) return r;
+            }
+        }
+        return null;
+    }
+
+    function showAiAlert(incident) {
+        if(document.getElementById('ai-toast').style.display === 'block') return; 
+        currentDangerId = incident.id;
+        const toast = document.getElementById('ai-toast');
+        const bar = document.getElementById('toast-bar');
+        toast.style.display = 'block';
+        bar.style.transition = 'none'; bar.style.width = '100%';
+        setTimeout(() => { bar.style.transition = 'width 3s linear'; bar.style.width = '0%'; }, 50);
+        document.getElementById('toast-msg').innerText = `Phát hiện ${incident.type.toUpperCase()} mức độ nặng phía trước. AI gợi ý đổi đường tránh.`;
+    }
+
+    function acceptReroute() {
+        if(currentDangerId) avoidedIncidents.push(currentDangerId);
+        smartAiRouting(true);
+    }
+
+    function closeToast() { document.getElementById('ai-toast').style.display = 'none'; }
+
+    // --- LOGIC BÁO CÁO SỰ CỐ (SỬA ĐỔI ĐỂ ĐI THEO ĐƯỜNG) ---
+    function startPicking() { 
+        pickingState = 1;
+        document.getElementById('center-pin').style.display = 'block'; 
+        document.getElementById('guide').style.display = 'block';
+        document.getElementById('pos-stat').innerText = "XÁC NHẬN ĐIỂM ĐẦU"; 
+        document.getElementById('pos-stat').onclick = markRoadPoint;
+        if(document.getElementById('main-sheet').classList.contains('open')) toggleSheet(); 
+    }
+
+    async function markRoadPoint() {
+        var center = map.getCenter();
+        if (pickingState === 1) {
+            roadStartPt = [center.lat, center.lng];
+            pickingState = 2;
+            L.circleMarker(roadStartPt, {radius: 8, color: '#d93025', fillOpacity: 1}).addTo(tempRoadLayer);
+            document.getElementById('guide').innerText = "📍 Bước 2: Chọn ĐIỂM CUỐI";
+            document.getElementById('pos-stat').innerText = "XÁC NHẬN ĐIỂM CUỐI";
+        } else if (pickingState === 2) {
+            roadEndPt = [center.lat, center.lng];
+            pickingState = 3; // Trạng thái đang tải đường
+            document.getElementById('pos-stat').innerText = "ĐANG TÌM ĐOẠN ĐƯỜNG...";
+            
+            // TÌM ĐƯỜNG SONG SONG VỚI LỘ TRÌNH THỰC TẾ
+            try {
+                const url = `https://router.project-osrm.org/route/v1/driving/${roadStartPt[1]},${roadStartPt[0]};${roadEndPt[1]},${roadEndPt[0]}?overview=full&geometries=geojson`;
+                const res = await fetch(url);
+                const data = await res.json();
+                
+                if (data.routes && data.routes.length > 0) {
+                    const coords = data.routes[0].geometry.coordinates.map(p => [p[1], p[0]]);
+                    roadGeometry = coords; // Lưu trữ tọa độ thực tế
+                    
+                    L.polyline(coords, {color: '#d93025', weight: 10, opacity: 0.8}).addTo(tempRoadLayer);
+                    document.getElementById('center-pin').style.display = 'none';
+                    document.getElementById('guide').style.display = 'none';
+                    document.getElementById('pos-stat').innerText = "✅ Đã khớp đoạn đường";
+                    pickingState = 0;
+                    toggleSheet();
+                } else {
+                    throw new Error();
+                }
+            } catch (e) {
+                // Fallback nếu không tìm được đường thực tế thì nối thẳng
+                roadGeometry = [roadStartPt, roadEndPt];
+                L.polyline(roadGeometry, {color: '#d93025', weight: 10, opacity: 0.8}).addTo(tempRoadLayer);
+                document.getElementById('pos-stat').innerText = "✅ Đã chọn (Đường thẳng)";
+                pickingState = 0;
+                document.getElementById('center-pin').style.display = 'none';
+                document.getElementById('guide').style.display = 'none';
+                toggleSheet();
+            }
+        }
+    }
+
+    var roadGeometry = []; // Biến lưu trữ hình dáng đoạn đường sự cố
+
+    function cancelPicking() { 
+        pickingState = 0; roadStartPt = null; roadEndPt = null; roadGeometry = [];
+        tempRoadLayer.clearLayers();
+        document.getElementById('center-pin').style.display = 'none'; 
+        document.getElementById('guide').style.display = 'none';
+        document.getElementById('pos-stat').innerText = "📍 Bắt đầu chọn đoạn đường"; 
+        document.getElementById('pos-stat').onclick = startPicking;
+    }
+
+    function selectAiType(type) {
+        selectedAiType = type;
+        document.querySelectorAll('.ai-type-card').forEach(c => c.classList.remove('active'));
+        const ids = {'Kẹt xe':'t-ketxe', 'Tai nạn':'t-tainan', 'Ngập nước':'t-ngap'};
+        document.getElementById(ids[type]).classList.add('active');
+    }
+
+    function toggleTag(el) { el.classList.toggle('active'); }
+
+    function drawAllIncidents() {
+        permanentIncidentLayer.clearLayers(); 
+        reports.forEach(r => {
+            const color = r.type === 'Kẹt xe' ? '#d93025' : (r.type === 'Tai nạn' ? '#000' : '#1a73e8');
+            const weight = 6 + (parseInt(r.level) * 3);
+            L.polyline(r.geometry, {
+                color: color, 
+                weight: weight, 
+                opacity: 0.8,
+                dashArray: '10, 10'
+            }).addTo(permanentIncidentLayer);
+        });
+    }
+
+    function submitReport() {
+        if(!selectedAiType || roadGeometry.length === 0) return alert("Hãy chọn loại sự cố và vẽ đoạn đường!");
+        const level = document.getElementById('level-slider').value;
+        
+        const newReport = { 
+            id: Date.now(), 
+            type: selectedAiType, 
+            level: level, 
+            geometry: roadGeometry 
+        };
+        
+        reports.push(newReport);
+        updateReportUI();
+        cancelPicking(); 
+        drawAllIncidents(); 
+        alert("Báo cáo thành công! Sự cố đã được ghi nhận trên bản đồ.");
+    }
+
+    function deleteReport(id) {
+        reports = reports.filter(r => r.id !== id);
+        updateReportUI();
+        drawAllIncidents();
+    }
+
+    function updateReportUI() {
+        const list = document.getElementById('my-reports-list');
+        const incList = document.getElementById('incident-list-nav');
+        
+        if (reports.length === 0) {
+            list.innerHTML = "Chưa có báo cáo nào.";
+            incList.innerHTML = '<div style="font-size:12px; color:#999; font-style:italic; padding:10px;">Chưa có dữ liệu sự cố.</div>';
+            return;
+        }
+
+        list.innerHTML = reports.map(r => `
+            <div class="report-item">
+                <div class="report-content" onclick="map.flyTo([${r.geometry[0][0]}, ${r.geometry[0][1]}], 17)">
+                    <i class="fa-solid fa-triangle-exclamation" style="color:#d93025"></i>
+                    <div><b>${r.type}</b><br><small>Mức độ: ${r.level}</small></div>
+                </div>
+                <i class="fa-solid fa-trash" style="color:#999; cursor:pointer; padding: 10px;" onclick="deleteReport(${r.id})"></i>
+            </div>`).join('');
+            
+        incList.innerHTML = reports.map(r => `
+            <div onclick="map.flyTo([${r.geometry[0][0]}, ${r.geometry[0][1]}], 17)" style="padding: 10px; background: #fff5f5; border: 1px solid #fad2cf; border-radius: 8px; margin-top:5px; font-size:12px;">
+                <b style="color:#d93025">${r.type.toUpperCase()}</b> - Mức độ ${r.level}
+            </div>`).join('');
+    }
+</script>
+</body>
+</html>
